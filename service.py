@@ -46,4 +46,5 @@ def rewrite(text, tone, ask):
     message = f"改寫完成，共 {n} 字。"
     if n > original_count * LENGTH_RATIO:
         message += "改寫後比原文長很多，請確認內容。"
+    message += "送出前請再自己讀一遍。"
     return _result(True, message, rewritten, suggestions)
