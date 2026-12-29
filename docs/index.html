@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 自傳修飾小幫手</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+      max-width: 760px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      line-height: 1.6;
+      color: #1f2937;
+      background: #f9fafb;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 1.5rem;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-top: 1rem;
+      margin-bottom: 0.35rem;
+    }
+    textarea, select, input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.65rem;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-family: inherit;
+    }
+    button {
+      margin-top: 1rem;
+      padding: 0.65rem 1.25rem;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: #2563eb;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    .hint { color: #4b5563; font-size: 0.92rem; margin-top: 0; }
+    pre {
+      white-space: pre-wrap;
+      background: #f3f4f6;
+      padding: 0.85rem;
+      border-radius: 6px;
+      margin: 0;
+      min-height: 2.2rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>AI 自傳修飾小幫手</h1>
+    <p class="hint">貼上 50–800 字的自傳或申請動機，選擇語氣後點擊開始改寫。</p>
+
+    <label for="inputText">原文（自傳或申請動機）</label>
+    <textarea id="inputText" rows="7" placeholder="請貼上 50–800 字的自傳或申請動機..."></textarea>
+
+    <label for="toneSelect">語氣</label>
+    <select id="toneSelect">
+      <option value="正式">正式</option>
+      <option value="親切">親切</option>
+      <option value="簡潔">簡潔</option>
+      <option value="熱情">熱情</option>
+      <option value="謙虛">謙虛</option>
+      <option value="自信">自信</option>
+    </select>
+
+    <label for="apiKey">Groq API Key（選填；留空則使用示範模式，金鑰不會儲存或上傳至 repo）</label>
+    <input id="apiKey" type="password" placeholder="gsk_..." autocomplete="off" />
+
+    <button id="submitBtn" type="button">開始改寫</button>
+
+    <label>狀態訊息</label>
+    <pre id="statusBox"></pre>
+
+    <label>改寫結果</label>
+    <pre id="outputBox"></pre>
+
+    <label>修改建議</label>
+    <pre id="suggestionBox"></pre>
+  </main>
+
+  <script>
+    const TONES = ["正式", "親切", "簡潔", "熱情", "謙虛", "自信"];
+    const MIN_LENGTH = 50;
+    const MAX_LENGTH = 800;
+    const MAX_SUGGESTIONS = 3;
+    const LONG_RATIO = 1.5;
+    const MODEL_NAME = "openai/gpt-oss-20b";
+
+    function countChars(text) {
+      return text.replace(/\s+/g, "").length;
+    }
+
+    function buildPrompt(text, tone) {
+      return (
+        `請將以下自傳或申請動機改寫成語氣「${tone}」、更通順的版本，並提供 ${MAX_SUGGESTIONS} 條修改建議。\n` +
+        "不要捏造原文沒有的經歷。\n" +
+        "請嚴格遵守以下回覆格式：\n" +
+        "先寫「改寫：」再接改寫後的全文（可以分段）；全文寫完後，每一行以「建議：」開頭寫一條建議。\n\n" +
+        `原文：\n${text}`
+      );
+    }
+
+    function fakeAi(text, tone) {
+      return (
+        `改寫：這是一段以「${tone}」語氣修飾後的示範版本。${text.trim()}\n` +
+        "建議：開頭可以直接點出申請動機。\n" +
+        "建議：補充具體的專案成果或數據。\n" +
+        "建議：結尾呼應目標系所或職缺需求。"
+      );
+    }
+
+    async function callGroq(text, tone, apiKey) {
+      const res = await fetch("https://groq.com", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: MODEL_NAME,
+          messages: [{ role: "user", content: buildPrompt(text, tone) }],
+        }),
+      });
+      if (!res.ok) throw new Error("Groq API error");
+      const data = await res.json();
+      return data.choices?.[0]?.message?.content || "";
+    }
+
+    function parseReply(reply) {
+      if (!reply || !reply.includes("改寫：")) return null;
+      const afterMarker = reply.split("改寫：").slice(1).join("改寫：");
+      const rewriteLines = [];
+      const suggestions = [];
+
+      for (const line of afterMarker.split(/\r?\n/)) {
+        const stripped = line.trim();
+        if (stripped.startsWith("建議：")) {
+          const item = stripped.slice("建議：".length).trim();
+          if (item) suggestions.push(item);
+        } else if (suggestions.length === 0) {
+          rewriteLines.push(line);
+        }
+      }
+      return {
+        rewritten: rewriteLines.join("\n").trim(),
+        suggestions: suggestions.slice(0, MAX_SUGGESTIONS),
+      };
+    }
+
+    document.getElementById("submitBtn").addEventListener("click", async () => {
+      const text = document.getElementById("inputText").value;
+      const tone = document.getElementById("toneSelect").value;
+      const apiKey = document.getElementById("apiKey").value.trim();
+      const statusBox = document.getElementById("statusBox");
+      const outputBox = document.getElementById("outputBox");
+      const suggestionBox = document.getElementById("suggestionBox");
+
+      outputBox.textContent = "";
+      suggestionBox.textContent = "";
+
+      if (!text || !text.trim()) {
+        statusBox.textContent = "請先貼上自傳內容。";
+        return;
+      }
+      const origCount = countChars(text);
+      if (origCount < MIN_LENGTH) {
+        statusBox.textContent = `內容太短，請至少寫 ${MIN_LENGTH} 字。`;
+        return;
+      }
+      if (origCount > MAX_LENGTH) {
+        statusBox.textContent = `內容太長，請在 ${MAX_LENGTH} 字以內。`;
+        return;
+      }
+      if (!TONES.includes(tone)) {
+        statusBox.textContent = "請選擇語氣。";
+        return;
+      }
+
+      statusBox.textContent = "處理中...";
+      let rawReply = "";
+      try {
+        rawReply = apiKey ? await callGroq(text, tone, apiKey) : fakeAi(text, tone);
+      } catch {
+        statusBox.textContent = "AI 暫時無法回應，請稍後再試。";
+        return;
+      }
+
+      const parsed = parseReply(rawReply);
+      if (!parsed) {
+        statusBox.textContent = "AI 回覆格式不正確，請再試一次。";
+        return;
+      }
+
+      const newCount = countChars(parsed.rewritten);
+      let message = `改寫完成，共 ${newCount} 字。`;
+      if (newCount > origCount * LONG_RATIO) {
+        message += "改寫後比原文長很多，請確認內容。";
+      }
+      message += "送出前請再自己讀一遍。";
+
+      statusBox.textContent = message;
+      outputBox.textContent = parsed.rewritten;
+      suggestionBox.textContent = parsed.suggestions
+        .map((s, i) => `${i + 1}. ${s}`)
+        .join("\n");
+    });
+  </script>
+</body>
+</html>
