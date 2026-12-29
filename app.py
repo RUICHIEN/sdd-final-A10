@@ -21,6 +21,7 @@ def on_click(text, tone):
 
 with gr.Blocks(title=APP_TITLE) as demo:
     gr.Markdown(f"# {APP_TITLE}")
+    gr.Markdown("請輸入 50–800 字的自傳或申請動機，選擇想要的語氣後，點擊開始改寫。")
     text = gr.Textbox(label="自傳或申請動機", lines=8)
     tone = gr.Dropdown(choices=TONES, value=TONES[0], label="語氣")
     button = gr.Button("開始改寫")
