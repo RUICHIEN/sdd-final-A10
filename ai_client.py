@@ -5,7 +5,7 @@ from config import MODEL, SUGGESTION_COUNT
 def build_prompt(text, tone):
     return (
         f"請用{tone}的語氣改寫以下自傳或申請動機，使文字更通順。"
-        f"請提供 {SUGGESTION_COUNT} 條修改建議。\n"
+        f"請提供 {SUGGESTION_COUNT} 條修改建議。不要捏造原文沒有的經歷。\n"
         "回覆格式：先寫「改寫：」再接改寫後的全文，可以分段。"
         "全文寫完後，每一行以「建議：」開頭寫一條建議。\n"
         f"原文：\n{text}"
